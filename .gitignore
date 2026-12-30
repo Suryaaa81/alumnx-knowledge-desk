@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.env
+.streamlit/secrets.toml
+.streamlit/gemini-key.clixml
+.streamlit/talent-hunt-key.clixml
+.streamlit/alumnx-mcp.clixml
+data/
+.railway/
