@@ -205,9 +205,9 @@ with chat_tab:
                     answer, sources, usage = answer_question(question, history, passages, api_key, model)
                 else:
                     answer = "Alumnx answers require the official Knowledge Base and a configured Gemini key."
-            model_failed = any(item["Status"] == "Unavailable" and item["Model"] != "Local"
-                               or item["Status"].startswith("API error") for item in usage)
-            if api_key and not model_failed and not any(turn["feedback"] for turn in history):
+            request_failed = any(item["Status"] == "Unavailable" or item["Status"].startswith("API error")
+                                 for item in usage)
+            if api_key and not request_failed and not any(turn["feedback"] for turn in history):
                 sentiment, entry = infer_sentiment(api_key, model, question, answer, history)
                 usage.append(entry)
             st.session_state.active = store.save(

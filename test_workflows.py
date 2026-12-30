@@ -15,7 +15,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from streamlit.testing.v1 import AppTest
 
 from agent import stage
-from jobs import JobsUnavailable, keyword_query, resume_text, search_jobs, tool_arguments
+from jobs import JobsUnavailable, keyword_query, read_job_result, resume_text, search_jobs, tool_arguments
 from storage import Store
 
 
@@ -54,6 +54,13 @@ def fixture_pdf():
 
 
 class JobsTests(unittest.TestCase):
+    def test_tool_result_accepts_fenced_json_and_rejects_unstructured_text(self):
+        def result(text):
+            return SimpleNamespace(structuredContent=None, content=[SimpleNamespace(type="text", text=text)])
+        self.assertEqual(read_job_result(result("```json\n" + json.dumps(PORTAL) + "\n```")), PORTAL)
+        with self.assertRaisesRegex(JobsUnavailable, "format"):
+            read_job_result(result("A message without data"))
+
     def test_pdf_and_docx_extract_and_redact(self):
         for name, payload in (("mock.pdf", fixture_pdf()), ("mock.docx", fixture_docx())):
             with self.subTest(name=name):

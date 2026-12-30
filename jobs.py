@@ -3,6 +3,7 @@
 import asyncio
 import io
 import json
+import logging
 import re
 import zipfile
 from urllib.parse import urlsplit
@@ -114,25 +115,89 @@ def tool_arguments(tool, schema, search_text):
 
 
 async def portal_request(url, tool, search_text):
+    import httpx
     from mcp import ClientSession
+    from mcp.client.sse import sse_client
     from mcp.client.streamable_http import streamable_http_client
 
+    # The personal credential is in the URL path. Transport exception messages can include it.
+    for name in ("mcp.client.streamable_http", "mcp.client.sse", "httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.CRITICAL + 1)
+
+    step = "connection"
+    status = None
+
+    async def record_response(response):
+        nonlocal status
+        if response.is_error:
+            status = response.status_code
+
+    async def invoke(read, write):
+        nonlocal step
+        async with ClientSession(read, write) as session:
+            step = "handshake"
+            await session.initialize()
+            step = "tool listing"
+            listed = await session.list_tools()
+            spec = next((entry for entry in listed.tools if entry.name == tool), None)
+            if spec is None:
+                raise JobsUnavailable("The requested search tool is missing from the portal.")
+            step = "search"
+            result = await session.call_tool(tool, tool_arguments(tool, spec.inputSchema, search_text))
+            if result.isError:
+                raise JobsUnavailable("The Alumnx Jobs tool rejected the search.")
+            step = "result parsing"
+            return read_job_result(result)
+
     async with asyncio.timeout(25):
-        async with streamable_http_client(url) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                listed = await session.list_tools()
-                spec = next((entry for entry in listed.tools if entry.name == tool), None)
-                if spec is None:
-                    raise JobsUnavailable("The requested search tool is missing from the portal.")
-                result = await session.call_tool(tool, tool_arguments(tool, spec.inputSchema, search_text))
-                if result.isError:
-                    raise JobsUnavailable("The portal could not complete the search.")
-                payload = result.structuredContent
-                if payload is not None:
-                    return payload
-                items = [json.loads(part.text) for part in result.content if part.type == "text"]
-                return items[0] if len(items) == 1 else items
+        try:
+            async with httpx.AsyncClient(event_hooks={"response": [record_response]}) as client:
+                async with streamable_http_client(url, http_client=client) as (read, write, _):
+                    return await invoke(read, write)
+        except Exception as error:
+            failure = portal_issue(error)
+            if step == "handshake" and status in {400, 404, 405}:
+                # The legacy transport is only tried before any search tool has been called.
+                status = None
+                try:
+                    async with sse_client(url) as (read, write):
+                        return await invoke(read, write)
+                except Exception as fallback_error:
+                    failure = portal_issue(fallback_error)
+            if isinstance(failure, JobsUnavailable):
+                raise failure from None
+            if isinstance(failure, httpx.HTTPStatusError):
+                status = failure.response.status_code
+            if status in {401, 403}:
+                raise JobsUnavailable(f"Alumnx Jobs denied access (HTTP {status}). Check the personal MCP link.") from None
+            if status:
+                raise JobsUnavailable(f"Alumnx Jobs could not complete the {step} (HTTP {status}).") from None
+            raise JobsUnavailable(f"Alumnx Jobs could not complete the {step} ({type(failure).__name__}).") from None
+
+
+def portal_issue(error):
+    if isinstance(error, BaseExceptionGroup):
+        failures = [portal_issue(part) for part in error.exceptions]
+        return next((part for part in failures if isinstance(part, JobsUnavailable)), failures[0])
+    return error
+
+
+def read_job_result(result):
+    if result.structuredContent is not None:
+        return result.structuredContent
+    values = []
+    for part in result.content:
+        if part.type != "text":
+            continue
+        raw = part.text.strip()
+        fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, re.I)
+        try:
+            values.append(json.loads(fenced.group(1) if fenced else raw))
+        except json.JSONDecodeError:
+            continue
+    if not values:
+        raise JobsUnavailable("Alumnx Jobs replied with a result format this app does not recognize.")
+    return values[0] if len(values) == 1 else values
 
 
 def search_jobs(url, tool, search_text):
@@ -148,8 +213,10 @@ def search_jobs(url, tool, search_text):
         return unpack_jobs(asyncio.run(portal_request(url, tool, search_text)))
     except JobsUnavailable:
         raise
+    except TimeoutError:
+        raise JobsUnavailable("Alumnx Jobs did not respond within 25 seconds.") from None
     except Exception:
-        raise JobsUnavailable("The Alumnx Jobs portal is unavailable or returned an unrecognized response.") from None
+        raise JobsUnavailable("The app could not start the Alumnx Jobs connection.") from None
 
 
 def unpack_jobs(value):
