@@ -60,6 +60,9 @@ class JobsTests(unittest.TestCase):
         self.assertEqual(read_job_result(result("```json\n" + json.dumps(PORTAL) + "\n```")), PORTAL)
         with self.assertRaisesRegex(JobsUnavailable, "unrecognized result"):
             read_job_result(result("A message without data"))
+        with self.assertRaisesRegex(JobsUnavailable, "possible authorization error") as error:
+            read_job_result(result("Unauthorized: private-provider-value"))
+        self.assertNotIn("private-provider-value", str(error.exception))
 
     def test_portal_text_job_cards_preserve_links(self):
         text = (
@@ -67,13 +70,13 @@ class JobsTests(unittest.TestCase):
             "1. **Junior Python Engineer**\nSkills: Python and PostgreSQL\n"
             "[View job](https://example.test/jobs/python)\n\n"
             "**Job Title:** Senior Java Engineer\n"
-            "Job URL: https://example.test/jobs/java\n"
+            "Job URL: /jobs/java\n"
         )
         response = SimpleNamespace(structuredContent=None,
                                    content=[SimpleNamespace(type="text", text=text)])
         cards = rank_jobs(read_job_result(response), ["Python"], "junior")
         self.assertEqual([job["url"] for job in cards],
-                         ["https://example.test/jobs/python", "https://example.test/jobs/java"])
+                         ["https://example.test/jobs/python", "https://alumnx.com/jobs/java"])
 
     def test_pdf_and_docx_extract_and_redact(self):
         for name, payload in (("mock.pdf", fixture_pdf()), ("mock.docx", fixture_docx())):

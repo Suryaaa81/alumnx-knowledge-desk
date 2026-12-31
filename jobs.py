@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import zipfile
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from agent import analyze_json, stage
 
@@ -17,9 +17,14 @@ SENIORITY = {
     "mid": 2, "senior": 3, "lead": 4, "principal": 4, "staff": 4,
 }
 JOB_REQUEST = re.compile(r"^\s*(?:(?:please\s+)?(?:find|search(?: for)?|show me|look for)\s+)", re.I)
-MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\((https://[^\s)]+)\)")
-WEB_LINK = re.compile(r"https://[^\s<>\"]+")
+JOB_LINK = r"(?:https://|/jobs/)[^\s<>\")]+"
+MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\((" + JOB_LINK + r")\)")
+WEB_LINK = re.compile(JOB_LINK)
 JOB_FIELD = re.compile(r"^(job\s+title|title|role|description|skills|requirements|seniority|experience|company|location)\s*:\s*(.*)$", re.I)
+EMPTY_JOB_RESULT = re.compile(
+    r"\b(?:no (?:matching |open |relevant |available )?|0 (?:matching )?)(?:jobs|results|matches|listings)\b",
+    re.I,
+)
 
 
 class JobsUnavailable(Exception):
@@ -199,13 +204,14 @@ def read_job_result(result):
             values.append(json.loads(text))
         except json.JSONDecodeError:
             jobs = parse_job_text(text)
-            if jobs or re.search(r"\b(?:no (?:matching )?(?:open )?jobs|0 (?:matching )?jobs)\b", text, re.I):
+            if jobs or EMPTY_JOB_RESULT.search(text):
                 values.append(jobs)
     if not values:
         text_parts = [part.text for part in result.content if part.type == "text"]
         link_count = sum(len(WEB_LINK.findall(text)) for text in text_parts)
+        diagnostic = classify_portal_text(" ".join(text_parts))
         raise JobsUnavailable(
-            f"Alumnx Jobs returned an unrecognized result ({len(text_parts)} text blocks, {link_count} HTTPS links)."
+            f"Alumnx Jobs returned an unrecognized result ({len(text_parts)} text blocks, {link_count} job links; {diagnostic})."
         )
     return values[0] if len(values) == 1 else values
 
@@ -251,12 +257,32 @@ def parse_job_text(text):
                     current = {}
                 current.setdefault("title", label.strip())
             if current.get("title"):
-                current["url"] = url
+                current["url"] = job_link(url)
         elif bare_link and current.get("title") and not current.get("url"):
-            current["url"] = bare_link.group().rstrip(".,;)>")
+            current["url"] = job_link(bare_link.group().rstrip(".,;)>"))
     if current.get("url") and current.get("title"):
         jobs.append(current)
     return jobs
+
+
+def job_link(url):
+    return urljoin("https://alumnx.com", url) if url.startswith("/jobs/") else url
+
+
+def classify_portal_text(text):
+    """Expose only known provider fault categories, never its raw text."""
+    categories = (
+        (r"\b(?:unauthorized|forbidden|authentication|invalid token|invalid key|access denied|401|403)\b",
+         "possible authorization error"),
+        (r"\b(?:quota|rate limit|too many requests|429)\b", "possible rate limit"),
+        (r"\b(?:internal server error|bad gateway|timeout|temporarily unavailable|503|502|500)\b",
+         "possible portal service error"),
+        (r"\b(?:validation|missing required|invalid argument|expected|string required|schema)\b",
+         "possible search input error"),
+        (r"\b(?:error|failed|exception)\b", "portal reported an error"),
+    )
+    return next((label for pattern, label in categories if re.search(pattern, text, re.I)),
+                "no recognizable status")
 
 
 def search_jobs(url, tool, search_text):
