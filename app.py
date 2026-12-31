@@ -48,8 +48,13 @@ with st.sidebar:
         st.session_state.active = None
         st.rerun()
     with st.expander("Save or restore workspace"):
-        st.caption("Keep this private key to reopen your conversations after closing the app.")
-        st.code(st.session_state.workspace)
+        st.caption("Save a private recovery file to reopen your conversations on this server.")
+        if st.button("Prepare recovery file"):
+            st.session_state.recovery_file_ready = True
+        if st.session_state.get("recovery_file_ready"):
+            st.download_button("Download recovery file", st.session_state.workspace,
+                               file_name="alumnx-workspace-key.txt", mime="text/plain",
+                               on_click="ignore")
         with st.form("restore", clear_on_submit=True):
             restored = st.text_input("Workspace key", type="password")
             if st.form_submit_button("Restore"):
@@ -57,6 +62,7 @@ with st.sidebar:
                 owner = hashlib.sha256(key.encode()).hexdigest()
                 if len(key) == 43 and store.conversations(owner):
                     st.session_state.workspace = key
+                    st.session_state.recovery_file_ready = False
                     st.session_state.active = store.conversations(owner)[0]["id"]
                     st.rerun()
                 st.error("No saved conversations found for this key.")

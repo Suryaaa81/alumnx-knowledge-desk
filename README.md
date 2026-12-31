@@ -45,7 +45,7 @@ The default Gemini 3.1 Flash-Lite estimate uses $0.25 per million input tokens a
 
 1. Search heading-aware passages locally. Short follow-ups can reuse terms from the previous question.
 2. Send the retrieved passages and recent conversation turns to Gemini. Each claim must include an exact excerpt from a retrieved passage to appear in the response. This verifies the excerpt exists. Review factual entailment against the official source during acceptance testing.
-3. Save each completed turn, citations and usage together in SQLite. Conversation queries are scoped to a workspace. Save the private workspace key in the sidebar and use it to restore history in a fresh browser session.
+3. Save each completed turn, citations and usage together in SQLite. Conversation queries are scoped to a workspace. Use the sidebar to prepare and download a private recovery file, then enter its contents to restore history in a fresh browser session. The key is hidden from the page.
 4. Attach a text-based PDF or DOCX (up to 5 MB) to extract a profile or type `/jobs Python engineer` for keyword search. Send the extracted job profile to the résumé search tool, rerank the results by skill and seniority, and show the links returned by the portal. Use your own or a made-up résumé for testing. Legacy binary `.doc` and scanned PDFs need conversion.
 5. Rate a response as Happy, Neutral, or Not happy. The workspace dashboard shows explicit ratings separately from inferred sentiment. When there is a rating, the conversation table shows the latest human rating.
 

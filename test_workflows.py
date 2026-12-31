@@ -145,6 +145,11 @@ class AppWorkflowTests(unittest.TestCase):
                 ]}}]}
                 script = str(Path(__file__).with_name("app.py"))
                 app = AppTest.from_file(script, default_timeout=30).run()
+                self.assertFalse(app.code)
+                self.assertFalse(app.get("download_button"))
+                next(button for button in app.button if button.label == "Prepare recovery file").click().run()
+                self.assertFalse(app.code)
+                self.assertEqual(len(app.get("download_button")), 1)
                 app.chat_input[0].upload("made-up.docx", fixture_docx()).run()
                 self.assertFalse(app.exception)
                 self.assertEqual(app.chat_message[1].text[1].value, "Junior Python Engineer")
