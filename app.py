@@ -35,22 +35,7 @@ st.html("""
 </style>
 """)
 
-access_code = os.getenv("APP_ACCESS_CODE")
 preview = os.getenv("ALUMNX_LOCAL_PREVIEW") == "1"
-requires_access = os.getenv("RAILWAY_ENVIRONMENT_ID") or os.getenv("ALUMNX_REQUIRE_ACCESS_CODE") == "1"
-if requires_access and not access_code:
-    st.error("Reviewer access is not configured.")
-    st.stop()
-if access_code and not st.session_state.get("access_granted"):
-    st.title("Alumnx Knowledge Desk")
-    with st.form("access"):
-        entered = st.text_input("Demo access code", type="password")
-        if st.form_submit_button("Open demo"):
-            if secrets.compare_digest(entered.encode(), access_code.encode()):
-                st.session_state.access_granted = True
-                st.rerun()
-            st.error("Check the access code and try again.")
-    st.stop()
 
 store = Store(os.getenv("CHAT_DB_PATH", str(ROOT / "data" / "chat.sqlite3")))
 if "workspace" not in st.session_state:

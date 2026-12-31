@@ -112,7 +112,8 @@ class AppWorkflowTests(unittest.TestCase):
             source.write_text("# Example\nThe test program runs on Saturdays.", encoding="utf-8")
             settings = {"CHAT_DB_PATH": str(db), "GEMINI_API_KEY": "mock", "GEMINI_FDE_TALENT_HUNT_KEY": "",
                         "ALUMNX_KB_PATH": str(source), "ALUMNX_MCP_URL": "https://example.test/mcp",
-                        "APP_ACCESS_CODE": "", "GEMINI_MODEL": MODEL,
+                        "APP_ACCESS_CODE": "legacy-fixture-code", "ALUMNX_REQUIRE_ACCESS_CODE": "1",
+                        "GEMINI_MODEL": MODEL,
                         "GEMINI_INPUT_USD_PER_M": "0.25", "GEMINI_OUTPUT_USD_PER_M": "1.50"}
             with patch.dict(os.environ, settings), patch("jobs.analyze_json") as profile, \
                     patch("jobs.search_jobs", return_value=PORTAL) as portal, \

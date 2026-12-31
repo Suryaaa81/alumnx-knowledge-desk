@@ -38,7 +38,6 @@ For the personal MCP URL, sign in to [Alumnx Jobs](https://alumnx.com/jobs), sel
 | `CHAT_DB_PATH` | Override the default `data/chat.sqlite3` |
 | `GEMINI_MODEL` | Override `gemini-3.1-flash-lite` with an available Gemini model |
 | `GEMINI_INPUT_USD_PER_M`, `GEMINI_OUTPUT_USD_PER_M` | Set paid text rates per million tokens for the configured model |
-| `APP_ACCESS_CODE` | Optional shared demo access gate. Set it when hosting and give it to reviewers. |
 
 The default Gemini 3.1 Flash-Lite estimate uses $0.25 per million input tokens and $1.50 per million output tokens, including thinking. Alternate models need explicit rates to show costs. Estimates exclude discounts, credits and taxes. Missing provider metadata is shown as unavailable. [Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing)
 
@@ -50,15 +49,13 @@ The default Gemini 3.1 Flash-Lite estimate uses $0.25 per million input tokens a
 4. Attach a text-based PDF or DOCX (up to 5 MB) to extract a profile or type `/jobs Python engineer` for keyword search. Send the extracted job profile to the résumé search tool, rerank the results by skill and seniority, and show the links returned by the portal. Use your own or a made-up résumé for testing. Legacy binary `.doc` and scanned PDFs need conversion.
 5. Rate a response as Happy, Neutral, or Not happy. The workspace dashboard shows explicit ratings separately from inferred sentiment. When there is a rating, the conversation table shows the latest human rating.
 
-For deployment, use a **single Streamlit instance with a persistent volume** for the database. Set `CHAT_DB_PATH` to a path on that volume and provision the Knowledge Base file privately. Start with `python -m streamlit run app.py --server.address 0.0.0.0 --server.port "$PORT"` on a Linux host that supplies `PORT`. Keep the app access code, Gemini key, and MCP URL in host secrets. The app allows only `search_jobs_by_resume` and `search_jobs_by_keyword`.
+For deployment, use a **single Streamlit instance with a persistent volume** for the database. Set `CHAT_DB_PATH` to a path on that volume and provision the Knowledge Base file privately. Start with `python -m streamlit run app.py --server.address 0.0.0.0 --server.port "$PORT"` on a Linux host that supplies `PORT`. Keep the Gemini key and MCP URL in host secrets. The app allows only `search_jobs_by_resume` and `search_jobs_by_keyword`.
 
-The Railway configuration builds the Dockerfile and checks `/_stcore/health`. For a Railway deployment, mount the volume at `/data`, provision the official export privately at `/data/knowledge.md`, and set `ALUMNX_KB_PATH=/data/knowledge.md` and `CHAT_DB_PATH=/data/chat.sqlite3`. Set `GEMINI_FDE_TALENT_HUNT_KEY`, `ALUMNX_MCP_URL`, and a private `APP_ACCESS_CODE` in the service variables. A Railway instance without a reviewer access code blocks the chat. Verify all three workflows with reviewer access before using the app URL for the challenge.
+The Railway configuration builds the Dockerfile and checks `/_stcore/health`. For a Railway deployment, mount the volume at `/data`, provision the official export privately at `/data/knowledge.md`, and set `ALUMNX_KB_PATH=/data/knowledge.md` and `CHAT_DB_PATH=/data/chat.sqlite3`. Set `GEMINI_FDE_TALENT_HUNT_KEY` and `ALUMNX_MCP_URL` in the service variables. Verify all three workflows before using the app URL for the challenge.
 
 On Streamlit Community Cloud, choose `app.py` as the entry point and Python 3.12. In Advanced settings → Secrets, enter the following as top-level string values. Keep the actual values out of GitHub and the demo video.
 
 ```toml
-ALUMNX_REQUIRE_ACCESS_CODE = "1"
-APP_ACCESS_CODE = "<private reviewer access code>"
 GEMINI_FDE_TALENT_HUNT_KEY = "<contest key>"
 ALUMNX_MCP_URL = "<personal Alumnx Jobs MCP URL>"
 ALUMNX_KB_MARKDOWN = '''
