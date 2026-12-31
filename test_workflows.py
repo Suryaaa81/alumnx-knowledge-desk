@@ -15,7 +15,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from streamlit.testing.v1 import AppTest
 
 from agent import stage
-from jobs import JobsUnavailable, keyword_query, read_job_result, resume_text, search_jobs, tool_arguments
+from jobs import JobsUnavailable, keyword_query, rank_jobs, read_job_result, resume_text, search_jobs, tool_arguments
 from storage import Store
 
 
@@ -58,8 +58,22 @@ class JobsTests(unittest.TestCase):
         def result(text):
             return SimpleNamespace(structuredContent=None, content=[SimpleNamespace(type="text", text=text)])
         self.assertEqual(read_job_result(result("```json\n" + json.dumps(PORTAL) + "\n```")), PORTAL)
-        with self.assertRaisesRegex(JobsUnavailable, "format"):
+        with self.assertRaisesRegex(JobsUnavailable, "unrecognized result"):
             read_job_result(result("A message without data"))
+
+    def test_portal_text_job_cards_preserve_links(self):
+        text = (
+            "## Search results\n"
+            "1. **Junior Python Engineer**\nSkills: Python and PostgreSQL\n"
+            "[View job](https://example.test/jobs/python)\n\n"
+            "**Job Title:** Senior Java Engineer\n"
+            "Job URL: https://example.test/jobs/java\n"
+        )
+        response = SimpleNamespace(structuredContent=None,
+                                   content=[SimpleNamespace(type="text", text=text)])
+        cards = rank_jobs(read_job_result(response), ["Python"], "junior")
+        self.assertEqual([job["url"] for job in cards],
+                         ["https://example.test/jobs/python", "https://example.test/jobs/java"])
 
     def test_pdf_and_docx_extract_and_redact(self):
         for name, payload in (("mock.pdf", fixture_pdf()), ("mock.docx", fixture_docx())):

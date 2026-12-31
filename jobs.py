@@ -17,6 +17,9 @@ SENIORITY = {
     "mid": 2, "senior": 3, "lead": 4, "principal": 4, "staff": 4,
 }
 JOB_REQUEST = re.compile(r"^\s*(?:(?:please\s+)?(?:find|search(?: for)?|show me|look for)\s+)", re.I)
+MARKDOWN_LINK = re.compile(r"\[([^\]\n]+)\]\((https://[^\s)]+)\)")
+WEB_LINK = re.compile(r"https://[^\s<>\"]+")
+JOB_FIELD = re.compile(r"^(job\s+title|title|role|description|skills|requirements|seniority|experience|company|location)\s*:\s*(.*)$", re.I)
 
 
 class JobsUnavailable(Exception):
@@ -191,13 +194,69 @@ def read_job_result(result):
             continue
         raw = part.text.strip()
         fenced = re.fullmatch(r"```(?:json)?\s*([\s\S]*?)\s*```", raw, re.I)
+        text = fenced.group(1) if fenced else raw
         try:
-            values.append(json.loads(fenced.group(1) if fenced else raw))
+            values.append(json.loads(text))
         except json.JSONDecodeError:
-            continue
+            jobs = parse_job_text(text)
+            if jobs or re.search(r"\b(?:no (?:matching )?(?:open )?jobs|0 (?:matching )?jobs)\b", text, re.I):
+                values.append(jobs)
     if not values:
-        raise JobsUnavailable("Alumnx Jobs replied with a result format this app does not recognize.")
+        text_parts = [part.text for part in result.content if part.type == "text"]
+        link_count = sum(len(WEB_LINK.findall(text)) for text in text_parts)
+        raise JobsUnavailable(
+            f"Alumnx Jobs returned an unrecognized result ({len(text_parts)} text blocks, {link_count} HTTPS links)."
+        )
     return values[0] if len(values) == 1 else values
+
+
+def parse_job_text(text):
+    """Extract job cards from the portal's human-readable title and link pairs."""
+    jobs = []
+    current = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        heading = re.match(r"^(?:#{1,6}\s+|\d+[.)]\s+)", line)
+        clean = re.sub(r"^(?:#{1,6}\s+|\d+[.)]\s+|[-•]\s+)", "", line).replace("**", "").strip()
+        field = JOB_FIELD.match(clean)
+        named_link = MARKDOWN_LINK.search(line)
+        bare_link = WEB_LINK.search(line)
+        if field:
+            label, value = field.groups()
+            label = label.casefold()
+            if label in {"job title", "title", "role"}:
+                if current.get("url"):
+                    jobs.append(current)
+                    current = {}
+                current["title"] = value.strip()
+            elif current.get("title"):
+                current[label] = value.strip()
+        elif heading and not bare_link and not re.search(r"\b(?:jobs? found|search results|matching jobs)\b", clean, re.I):
+            if current.get("url"):
+                jobs.append(current)
+                current = {}
+            current["title"] = clean
+        elif line.startswith("**") and line.endswith("**") and not bare_link and ":" not in clean:
+            if current.get("url"):
+                jobs.append(current)
+                current = {}
+            current["title"] = clean
+        if named_link:
+            label, url = named_link.groups()
+            if not re.fullmatch(r"(?:apply(?: now)?|view(?: job| details)?|link|job link|details|here|read more)", label.strip(), re.I):
+                if current.get("url"):
+                    jobs.append(current)
+                    current = {}
+                current.setdefault("title", label.strip())
+            if current.get("title"):
+                current["url"] = url
+        elif bare_link and current.get("title") and not current.get("url"):
+            current["url"] = bare_link.group().rstrip(".,;)>")
+    if current.get("url") and current.get("title"):
+        jobs.append(current)
+    return jobs
 
 
 def search_jobs(url, tool, search_text):
@@ -245,7 +304,8 @@ def rank_jobs(raw_jobs, skills=(), seniority="unknown"):
             continue
         try:
             address = urlsplit(url)
-            if address.scheme != "https" or not address.hostname or address.username or url in seen:
+            if (address.scheme != "https" or not address.hostname or address.username or url in seen
+                    or (address.hostname == "api.alumnx.com" and address.path.startswith("/mcp"))):
                 continue
         except ValueError:
             continue
